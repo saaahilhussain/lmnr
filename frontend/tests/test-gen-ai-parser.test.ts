@@ -72,6 +72,22 @@ describe("parseGenAIMessages", () => {
     assert.strictEqual(content[0].output.value, JSON.stringify({ temp_f: 65 }));
   });
 
+  it("decodes the spec's tool_call_response `response` field", () => {
+    const input = [
+      {
+        role: "tool",
+        parts: [{ type: "tool_call_response", id: "call_abc", response: "rainy, 57°F" }],
+      },
+    ];
+
+    const result = parseGenAIMessages(input);
+    assert.ok(result);
+    const content = result[0].content as any[];
+    assert.strictEqual(content[0].type, "tool-result");
+    assert.strictEqual(content[0].toolCallId, "call_abc");
+    assert.deepStrictEqual(content[0].output, { type: "text", value: "rainy, 57°F" });
+  });
+
   it("treats bare-string parts as implicit text when mixed with typed parts", () => {
     // Detection requires at least one object part with a known GenAI `type`
     // (otherwise `{role, parts: ["..."]}` emitters from other instrumentations
@@ -153,6 +169,25 @@ describe("parseGenAIMessages", () => {
         role: "assistant",
         parts: [
           { type: "thinking", content: "Let me think about this..." },
+          { type: "text", content: "The answer is 42." },
+        ],
+      },
+    ];
+
+    const result = parseGenAIMessages(input);
+    assert.ok(result);
+    assert.deepStrictEqual(result[0].content, [
+      { type: "reasoning", text: "Let me think about this..." },
+      { type: "text", text: "The answer is 42." },
+    ]);
+  });
+
+  it("maps the spec's reasoning parts to ModelMessage reasoning parts", () => {
+    const input = [
+      {
+        role: "assistant",
+        parts: [
+          { type: "reasoning", content: "Let me think about this..." },
           { type: "text", content: "The answer is 42." },
         ],
       },

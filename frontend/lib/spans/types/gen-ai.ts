@@ -10,9 +10,9 @@ import { z } from "zod/v4";
  *
  * Part types recognised:
  *   - `text`              : `{ type, content }`
- *   - `thinking`          : `{ type, content }`           (surfaced as text)
+ *   - `reasoning`         : `{ type, content }`           (`thinking` from pydantic_ai)
  *   - `tool_call`         : `{ type, id, name, arguments }`
- *   - `tool_call_response`: `{ type, id, name, result }`
+ *   - `tool_call_response`: `{ type, id, name, response }` (`result` from pydantic_ai)
  *   - `uri`               : `{ type, uri, modality?, mime_type? }`
  *   - `blob`              : `{ type, content (base64), mime_type, modality? }`
  *
@@ -25,7 +25,7 @@ const GenAITextPartSchema = z.object({
 });
 
 const GenAIThinkingPartSchema = z.object({
-  type: z.literal("thinking"),
+  type: z.enum(["thinking", "reasoning"]),
   content: z.string().optional(),
 });
 
@@ -40,6 +40,7 @@ const GenAIToolCallResponsePartSchema = z.object({
   type: z.literal("tool_call_response"),
   id: z.string().optional(),
   name: z.string().optional(),
+  response: z.unknown().optional(),
   result: z.unknown().optional(),
 });
 
@@ -86,7 +87,7 @@ export const GenAIMessagesSchema = z.array(GenAIMessageSchema);
  * `type` discriminator, so we don't accidentally swallow OpenAI/Anthropic/
  * LangChain payloads that happen to have a `parts` field.
  */
-const GENAI_PART_TYPES = new Set(["text", "thinking", "tool_call", "tool_call_response", "uri", "blob"]);
+const GENAI_PART_TYPES = new Set(["text", "thinking", "reasoning", "tool_call", "tool_call_response", "uri", "blob"]);
 
 // Bare strings are a valid *part* shape (the Zod schema accepts them), but they
 // are NOT a reliable detection signal — any emitter with `{role, parts: ["..."]}`
@@ -131,7 +132,8 @@ const convertOne = (
         if (text.length > 0) content.push({ type: "text", text });
         break;
       }
-      case "thinking": {
+      case "thinking":
+      case "reasoning": {
         // Emit as a ModelMessage `reasoning` part (not `text`) so the generic
         // renderer can surface it with a distinct "Thinking" label — matching
         // how dedicated provider renderers (e.g. Anthropic) display their
@@ -158,7 +160,7 @@ const convertOne = (
         const tr = part as z.infer<typeof GenAIToolCallResponsePartSchema>;
         const toolCallId = tr.id ?? "";
         const toolName = tr.name ?? toolNames.get(toolCallId) ?? "";
-        const result = tr.result;
+        const result = tr.response ?? tr.result;
         const output =
           typeof result === "string"
             ? { type: "text", value: result }
