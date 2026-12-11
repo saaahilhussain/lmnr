@@ -479,8 +479,13 @@ impl SpanAttributes {
 
     pub fn provider_name(&self) -> Option<String> {
         let name = if let Some(Value::String(provider)) = self.raw_attributes.get(GEN_AI_SYSTEM) {
-            // handling the cases when provider is sent like "anthropic.messages"
-            provider.split('.').next().map(String::from)
+            let mapped = semconv_provider_to_cost_provider(provider);
+            if mapped != provider {
+                Some(mapped.to_string())
+            } else {
+                // handling the cases when provider is sent like "anthropic.messages"
+                provider.split('.').next().map(String::from)
+            }
         } else if let Some(Value::String(provider)) = self.raw_attributes.get(GEN_AI_PROVIDER_NAME)
         {
             Some(semconv_provider_to_cost_provider(provider).to_string())
@@ -5524,5 +5529,28 @@ mod tests {
             Some("openai".to_string())
         );
         assert_eq!(provider(vec![]), None);
+    }
+
+    #[test]
+    fn test_provider_name_maps_dotted_gen_ai_system_values() {
+        let provider = |attrs: Vec<(&str, Value)>| {
+            SpanAttributes::new(attrs.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
+                .provider_name()
+        };
+
+        // Well-known dotted `gen_ai.system` values map to the `model_costs` provider
+        // prefixes instead of being cut at the first dot.
+        assert_eq!(
+            provider(vec![(GEN_AI_SYSTEM, json!("aws.bedrock"))]),
+            Some("bedrock".to_string())
+        );
+        assert_eq!(
+            provider(vec![(GEN_AI_SYSTEM, json!("gcp.vertex_ai"))]),
+            Some("vertex_ai".to_string())
+        );
+        assert_eq!(
+            provider(vec![(GEN_AI_SYSTEM, json!("gcp.gemini"))]),
+            Some("gemini".to_string())
+        );
     }
 }
